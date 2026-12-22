@@ -2,19 +2,24 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from forecasting_platform.contracts import ForecastConfig, RunResult
-from forecasting_platform.pipeline import (
+_SRC_DIR = str(Path(__file__).resolve().parent.parent / "src")
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+from forecasting_platform.contracts import ForecastConfig, RunResult  # noqa: E402
+from forecasting_platform.pipeline import (  # noqa: E402
     run_grouped_kairolab_pipeline,
     run_kairolab_pipeline,
 )
-from forecasting_platform.quality import audit_raw_dataframe
-from forecasting_platform.reporting import (
+from forecasting_platform.quality import audit_raw_dataframe  # noqa: E402
+from forecasting_platform.reporting import (  # noqa: E402
     dataframe_to_safe_csv,
     export_html_report,
     export_manifest_json,
@@ -36,20 +41,31 @@ st.caption(
     "leak-free fixed-origin forecasts."
 )
 
-with st.expander("Methodology & Data Handling"):
+with st.expander("Quick Guide: Controls, Formats & Methodology"):
     st.markdown(
         """
-        - **Leak-Free Fixed-Origin Evaluation:** A chronological outer holdout is
-          reserved before any seasonality confirmation, feature selection, or model
-          comparison. All validation folds and holdout forecasts are multi-step
-          predictions generated without observing future actuals.
-        - **Explicit Cleaning:** Duplicates and missing periods are rejected by default
-          or cleaned only under your explicit policy, with imputed rows excluded from
-          evaluation scoring.
-        - **Empirical Intervals:** Prediction intervals are calibrated from
-          out-of-fold validation residuals (estimates, not guarantees).
-        - **Session Privacy:** Uploaded data is processed in-memory in your local
-          session and is not stored or sent to external AI services.
+        **Sidebar Controls:**
+        - **Schema Mapping:** Pick your `Timestamp column` and numeric `Target column`.
+          Add `Grouping columns` (e.g., `store`, `region`) to run each group independently.
+        - **Timestamp format:** Leave blank for ISO dates (`2020-01-01 00:10:00`).
+          Supply a format like `%d/%m/%Y` or `%Y-%m-%d %H:%M:%S` if dates are ambiguous.
+        - **Duplicate timestamps:** `reject` stops on duplicates; `mean` or `sum` aggregates
+          same-timestamp rows before modeling.
+        - **Missing periods:** `reject` stops on calendar gaps; `ffill` forward-fills up to
+          `Max consecutive forward-fill gap` periods (imputed rows are excluded from scoring).
+        - **Frequency override:** Leave blank for auto-detection (`h`, `D`, `MS`, `ME`).
+          For sub-hourly or gappy series, enter a pandas alias like `5min`, `10min`, `15min`,
+          `30min`, `h`, `D`, or `MS`.
+        - **Seasonal period override:** `0` auto-confirms seasonality from training history
+          (`24/168` hourly, `7/365` daily, `12` monthly). Set e.g. `144` for daily cycles on
+          10-minute data.
+
+        **Evaluation & Privacy:**
+        - **Leak-Free Fixed-Origin Evaluation:** A chronological holdout is reserved before
+          tuning. Validation folds and holdout forecasts never see future actuals.
+        - **Empirical Intervals:** Calibrated from out-of-fold validation residuals
+          (estimates, not guarantees).
+        - **Session Privacy:** Uploaded data stays in-memory in your local session.
         """
     )
 
@@ -240,20 +256,24 @@ timestamp_col = st.sidebar.selectbox(
     "Timestamp column",
     options=columns,
     index=columns.index(default_ts),
+    help="Column containing dates or timestamps.",
 )
 target_col = st.sidebar.selectbox(
     "Numeric target column",
     options=columns,
     index=columns.index(default_target),
+    help="Numeric column you want to forecast.",
 )
 group_cols = st.sidebar.multiselect(
     "Optional grouping columns (independent per group)",
     options=[c for c in columns if c not in (timestamp_col, target_col)],
     default=[],
+    help="Run an independent pipeline per group (e.g. store or product) with no cross-group leakage.",
 )
 timestamp_fmt = st.sidebar.text_input(
     "Timestamp format (optional, e.g. %Y-%m-%d)",
     value="",
+    help="Optional strptime format (e.g. %d/%m/%Y or %Y-%m-%d %H:%M:%S). Leave blank for ISO dates.",
 )
 
 st.sidebar.header("3. Cleaning Policies")
@@ -261,40 +281,61 @@ duplicate_policy = st.sidebar.selectbox(
     "Duplicate timestamps",
     options=["reject", "mean", "sum"],
     index=0,
+    help="reject: fail on duplicate timestamps; mean/sum: aggregate duplicate rows.",
 )
 missing_policy = st.sidebar.selectbox(
     "Missing periods",
     options=["reject", "ffill"],
     index=0,
+    help="reject: fail on calendar gaps; ffill: causal forward-fill (imputed rows are not scored).",
 )
 max_fill_gap = st.sidebar.number_input(
     "Max consecutive forward-fill gap",
     min_value=1,
     max_value=30,
     value=3,
+    help="Maximum consecutive missing periods allowed when Missing periods = ffill.",
 )
 
 st.sidebar.header("4. Forecast & Evaluation")
 horizon = st.sidebar.slider(
-    "Forecast horizon (periods)", min_value=1, max_value=90, value=14
+    "Forecast horizon (periods)",
+    min_value=1,
+    max_value=90,
+    value=14,
+    help="Number of future periods to forecast (also sets the default holdout length).",
 )
-folds = st.sidebar.slider("Validation folds", min_value=1, max_value=5, value=3)
+folds = st.sidebar.slider(
+    "Validation folds",
+    min_value=1,
+    max_value=5,
+    value=3,
+    help="Number of expanding-window fixed-origin folds used to select the best model.",
+)
 interval_choice = st.sidebar.selectbox(
     "Empirical prediction interval",
     options=["80%", "95%", "None"],
     index=0,
+    help="Out-of-fold conformal prediction interval level (empirical estimate, not a guarantee).",
 )
 interval_level = {"80%": 0.80, "95%": 0.95, "None": None}[interval_choice]
 freq_override = st.sidebar.text_input(
-    "Frequency override (optional: h, D, MS)", value=""
+    "Frequency override (optional: 10min, h, D, MS)",
+    value="",
+    help="Pandas offset alias when auto-detection fails (e.g. 5min, 10min, 15min, h, D, MS, ME).",
 )
 season_override_raw = st.sidebar.number_input(
     "Seasonal period override (0 = auto)",
     min_value=0,
     max_value=366,
     value=0,
+    help="0 auto-detects seasonality (24/168 hourly, 7/365 daily, 12 monthly). Set >1 to override.",
 )
-nonnegative_target = st.sidebar.checkbox("Enforce non-negative forecasts", value=False)
+nonnegative_target = st.sidebar.checkbox(
+    "Enforce non-negative forecasts",
+    value=False,
+    help="Clip predictions and lower bounds at 0.0 during both evaluation and forecasting.",
+)
 all_models = [
     "naive",
     "seasonal_naive",
@@ -307,6 +348,7 @@ selected_candidates = st.sidebar.multiselect(
     "Candidate models",
     options=all_models,
     default=all_models,
+    help="Models compared on fixed-origin validation folds; lowest RMSE wins.",
 )
 
 config = ForecastConfig(
