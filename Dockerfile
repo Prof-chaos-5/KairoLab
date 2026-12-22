@@ -14,17 +14,20 @@ WORKDIR /app
 # Install dependencies first so code changes reuse this cached layer.
 COPY pyproject.toml uv.lock ./
 
-RUN uv sync --frozen --no-dev --no-install-project
+RUN uv sync --no-dev --no-install-project
 
 COPY src ./src
+COPY dashboard ./dashboard
+COPY data ./data
 COPY README.md ./
 
-RUN uv sync --frozen --no-dev
+RUN uv sync --no-dev
 
 # Run as an unprivileged user.
 RUN useradd --create-home --uid 1000 appuser
 USER appuser
 
-EXPOSE 8000
+EXPOSE 8000 8501
 
+# Default: run FastAPI (override CMD to run Streamlit on port 8501).
 CMD ["python", "-m", "fastapi", "run", "src/forecasting_platform/api/main.py", "--host", "0.0.0.0", "--port", "8000"]

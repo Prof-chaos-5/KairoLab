@@ -11,9 +11,17 @@ from forecasting_platform.api.schemas import (
     ForecastSummaryResponse,
     ForecastUploadResponse,
     HealthResponse,
+    KairoLabForecastPoint,
+    KairoLabRequest,
+    KairoLabResponse,
     ModelScore,
 )
-from forecasting_platform.pipeline import ForecastPipelineResult, run_forecast_pipeline
+from forecasting_platform.contracts import ForecastConfig
+from forecasting_platform.pipeline import (
+    ForecastPipelineResult,
+    run_forecast_pipeline,
+    run_kairolab_pipeline,
+)
 
 API_VERSION = "0.2.0"
 
@@ -172,4 +180,71 @@ async def forecast_upload(
     return ForecastUploadResponse(
         **summary.model_dump(),
         forecast=forecast_data,
+    )
+
+
+@app.post(
+    "/kairolab/forecast",
+    response_model=KairoLabResponse,
+)
+def kairolab_forecast(request: KairoLabRequest) -> KairoLabResponse:
+    """Run KairoLab fixed-origin forecasting with audit and empirical intervals."""
+    if len(request.timestamps) != len(request.values):
+        raise HTTPException(
+            status_code=422,
+            detail="timestamps and values must contain the same number of items.",
+        )
+
+    df = pd.DataFrame(
+        {
+            request.timestamp_column: request.timestamps,
+            request.target_column: request.values,
+        }
+    )
+    config = ForecastConfig(
+        timestamp_column=request.timestamp_column,
+        target_column=request.target_column,
+        horizon=request.horizon,
+        folds=request.folds,
+        duplicate_policy=request.duplicate_policy,  # type: ignore[arg-type]
+        missing_policy=request.missing_policy,  # type: ignore[arg-type]
+        max_fill_gap=request.max_fill_gap,
+        nonnegative_target=request.nonnegative_target,
+        interval_level=request.interval_level,
+    )
+    try:
+        res = run_kairolab_pipeline(df, config)
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    future_pts = [
+        KairoLabForecastPoint(
+            ds=pd.Timestamp(row["ds"]).isoformat(),
+            horizon_step=int(row["horizon_step"]),
+            prediction=float(row["prediction"]),
+            lower=(
+                float(row["lower"])
+                if "lower" in row and pd.notna(row["lower"])
+                else None
+            ),
+            upper=(
+                float(row["upper"])
+                if "upper" in row and pd.notna(row["upper"])
+                else None
+            ),
+        )
+        for _, row in res.future_predictions.iterrows()
+    ]
+
+    return KairoLabResponse(
+        run_id=res.run_id,
+        dataset_fingerprint=res.dataset_fingerprint,
+        frequency=res.frequency,
+        selected_model=res.selected_model,
+        validation_scores=[m.to_dict() for m in res.validation_scores],
+        holdout_metrics=[m.to_dict() for m in res.holdout_metrics],
+        interval_summary=(
+            res.interval_summary.to_dict() if res.interval_summary else None
+        ),
+        future_predictions=future_pts,
     )
