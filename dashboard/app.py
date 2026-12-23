@@ -49,23 +49,26 @@ with st.expander("Quick Guide: Controls, Formats & Methodology"):
         """
         **Sidebar Controls:**
         - **Schema Mapping:** Pick your `Timestamp column` and numeric `Target column`.
-          Add `Grouping columns` (e.g., `store`, `region`) to run each group independently.
+          Add `Grouping columns` (e.g., `store`, `region`) to run each group
+          independently.
         - **Timestamp format:** Leave blank for ISO dates (`2020-01-01 00:10:00`).
           Supply a format like `%d/%m/%Y` or `%Y-%m-%d %H:%M:%S` if dates are ambiguous.
-        - **Duplicate timestamps:** `reject` stops on duplicates; `mean` or `sum` aggregates
-          same-timestamp rows before modeling.
-        - **Missing periods:** `reject` stops on calendar gaps; `ffill` forward-fills up to
-          `Max consecutive forward-fill gap` periods (imputed rows are excluded from scoring).
+        - **Duplicate timestamps:** `reject` stops on duplicates; `mean` or `sum`
+          aggregates same-timestamp rows before modeling.
+        - **Missing periods:** `reject` stops on calendar gaps; `ffill` forward-fills
+          up to `Max consecutive forward-fill gap` periods (imputed rows are excluded
+          from scoring).
         - **Frequency override:** Leave blank for auto-detection (`h`, `D`, `MS`, `ME`).
-          For sub-hourly or gappy series, enter a pandas alias like `5min`, `10min`, `15min`,
-          `30min`, `h`, `D`, or `MS`.
-        - **Seasonal period override:** `0` auto-confirms seasonality from training history
-          (`24/168` hourly, `7/365` daily, `12` monthly). Set e.g. `144` for daily cycles on
-          10-minute data.
+          For sub-hourly or gappy series, enter a pandas alias like `5min`, `10min`,
+          `15min`, `30min`, `h`, `D`, or `MS`.
+        - **Seasonal period override:** `0` auto-confirms seasonality from training
+          history (`24/168` hourly, `7/365` daily, `12` monthly). Set e.g. `144` for
+          daily cycles on 10-minute data.
 
         **Evaluation & Privacy:**
-        - **Leak-Free Fixed-Origin Evaluation:** A chronological holdout is reserved before
-          tuning. Validation folds and holdout forecasts never see future actuals.
+        - **Leak-Free Fixed-Origin Evaluation:** A chronological holdout is reserved
+          before tuning. Validation folds and holdout forecasts never see future
+          actuals.
         - **Empirical Intervals:** Calibrated from out-of-fold validation residuals
           (estimates, not guarantees).
         - **Session Privacy:** Uploaded data stays in-memory in your local session.
@@ -146,7 +149,10 @@ def _render_single_result(
         "Chart zoom preset",
         options=["Full Series", "Recent + Holdout + Future", "Holdout & Future Only"],
         index=0,
-        help="Quickly focus on the holdout and future forecast or view the entire series.",
+        help=(
+            "Quickly focus on the holdout and future forecast "
+            "or view the entire series."
+        ),
     )
     show_intervals = ctrl2.checkbox(
         "Show intervals",
@@ -445,12 +451,18 @@ group_cols = st.sidebar.multiselect(
     "Optional grouping columns (independent per group)",
     options=[c for c in columns if c not in (timestamp_col, target_col)],
     default=[],
-    help="Run an independent pipeline per group (e.g. store or product) with no cross-group leakage.",
+    help=(
+        "Run an independent pipeline per group (e.g. store or product) "
+        "with no cross-group leakage."
+    ),
 )
 timestamp_fmt = st.sidebar.text_input(
     "Timestamp format (optional, e.g. %Y-%m-%d)",
     value="",
-    help="Optional strptime format (e.g. %d/%m/%Y or %Y-%m-%d %H:%M:%S). Leave blank for ISO dates.",
+    help=(
+        "Optional strptime format (e.g. %d/%m/%Y or %Y-%m-%d %H:%M:%S). "
+        "Leave blank for ISO dates."
+    ),
 )
 
 st.sidebar.header("3. Cleaning Policies")
@@ -464,7 +476,10 @@ missing_policy = st.sidebar.selectbox(
     "Missing periods",
     options=["reject", "ffill"],
     index=0,
-    help="reject: fail on calendar gaps; ffill: causal forward-fill (imputed rows are not scored).",
+    help=(
+        "reject: fail on calendar gaps; ffill: causal forward-fill "
+        "(imputed rows are not scored)."
+    ),
 )
 max_fill_gap = st.sidebar.number_input(
     "Max consecutive forward-fill gap",
@@ -493,25 +508,37 @@ interval_choice = st.sidebar.selectbox(
     "Empirical prediction interval",
     options=["80%", "95%", "None"],
     index=0,
-    help="Out-of-fold conformal prediction interval level (empirical estimate, not a guarantee).",
+    help=(
+        "Out-of-fold conformal prediction interval level "
+        "(empirical estimate, not a guarantee)."
+    ),
 )
 interval_level = {"80%": 0.80, "95%": 0.95, "None": None}[interval_choice]
 freq_override = st.sidebar.text_input(
     "Frequency override (optional: 10min, h, D, MS)",
     value="",
-    help="Pandas offset alias when auto-detection fails (e.g. 5min, 10min, 15min, h, D, MS, ME).",
+    help=(
+        "Pandas offset alias when auto-detection fails "
+        "(e.g. 5min, 10min, 15min, h, D, MS, ME)."
+    ),
 )
 season_override_raw = st.sidebar.number_input(
     "Seasonal period override (0 = auto)",
     min_value=0,
     max_value=366,
     value=0,
-    help="0 auto-detects seasonality (24/168 hourly, 7/365 daily, 12 monthly). Set >1 to override.",
+    help=(
+        "0 auto-detects seasonality (24/168 hourly, 7/365 daily, 12 monthly). "
+        "Set >1 to override."
+    ),
 )
 nonnegative_target = st.sidebar.checkbox(
     "Enforce non-negative forecasts",
     value=False,
-    help="Clip predictions and lower bounds at 0.0 during both evaluation and forecasting.",
+    help=(
+        "Clip predictions and lower bounds at 0.0 during both evaluation "
+        "and forecasting."
+    ),
 )
 all_models = [
     "naive",

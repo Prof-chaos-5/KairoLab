@@ -87,7 +87,7 @@ class KairoLabForecastPoint(BaseModel):
 
 
 class KairoLabResponse(BaseModel):
-    """Structured KairoLab response with audit, validation, holdout, and future forecast."""
+    """Structured KairoLab response with audit, validation, holdout, and forecast."""
 
     run_id: str
     dataset_fingerprint: str

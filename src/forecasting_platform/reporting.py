@@ -79,20 +79,23 @@ def export_html_report(result: RunResult) -> str:
     def _esc(val: Any) -> str:
         return html.escape(str(val))
 
-    val_rows = "".join(
-        f"<tr><td>{_esc(m.model_name)}</td><td>{m.rmse:.4f}</td>"
-        f"<td>{m.mae:.4f}</td>"
-        f"<td>{f'{m.mase:.3f}' if m.mase is not None else 'n/a'}</td>"
-        f"<td>{f'{m.baseline_skill_pct:+.1f}%' if m.baseline_skill_pct is not None else 'n/a'}</td></tr>"
-        for m in result.validation_scores
-    )
-    hold_rows = "".join(
-        f"<tr><td>{_esc(m.model_name)}</td><td>{m.rmse:.4f}</td>"
-        f"<td>{m.mae:.4f}</td>"
-        f"<td>{f'{m.mase:.3f}' if m.mase is not None else 'n/a'}</td>"
-        f"<td>{f'{m.baseline_skill_pct:+.1f}%' if m.baseline_skill_pct is not None else 'n/a'}</td></tr>"
-        for m in result.holdout_metrics
-    )
+    def _metric_rows(metrics: list[Any]) -> str:
+        parts: list[str] = []
+        for m in metrics:
+            mase = f"{m.mase:.3f}" if m.mase is not None else "n/a"
+            skill = (
+                f"{m.baseline_skill_pct:+.1f}%"
+                if m.baseline_skill_pct is not None
+                else "n/a"
+            )
+            parts.append(
+                f"<tr><td>{_esc(m.model_name)}</td><td>{m.rmse:.4f}</td>"
+                f"<td>{m.mae:.4f}</td><td>{mase}</td><td>{skill}</td></tr>"
+            )
+        return "".join(parts)
+
+    val_rows = _metric_rows(result.validation_scores)
+    hold_rows = _metric_rows(result.holdout_metrics)
     future_rows = "".join(
         f"<tr><td>{_esc(row['ds'])}</td><td>{row['horizon_step']}</td>"
         f"<td>{row['prediction']:.4f}</td></tr>"
@@ -111,7 +114,8 @@ def export_html_report(result: RunResult) -> str:
             else "n/a"
         )
         interval_html = (
-            f"<p><strong>Prediction Intervals ({result.interval_summary.level:.0%}):</strong> "
+            f"<p><strong>Prediction Intervals "
+            f"({result.interval_summary.level:.0%}):</strong> "
             f"Holdout empirical coverage = {cov}, mean width = {width} "
             f"({_esc(result.interval_summary.note)})</p>"
         )

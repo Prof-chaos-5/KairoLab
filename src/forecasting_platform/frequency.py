@@ -37,7 +37,7 @@ def detect_frequency(
 
 
 def normalize_frequency_family(freq: str | None) -> str:
-    """Map a pandas frequency string to a canonical family: hourly, daily, monthly, or other."""
+    """Map a pandas frequency string to a canonical family."""
     if not freq:
         return "other"
     base = freq.split("-")[0].lstrip("0123456789")

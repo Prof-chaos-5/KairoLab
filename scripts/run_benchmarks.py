@@ -57,7 +57,8 @@ def run_and_print(name: str, df: pd.DataFrame, config: ForecastConfig) -> None:
         )
         mase = f"{m.mase:.3f}" if m.mase is not None else "n/a"
         print(
-            f"  {m.model_name:26s} RMSE={m.rmse:8.3f} MAE={m.mae:8.3f} MASE={mase} skill={skill}"
+            f"  {m.model_name:26s} RMSE={m.rmse:8.3f} MAE={m.mae:8.3f} "
+            f"MASE={mase} skill={skill}"
         )
     print("Holdout (untouched):")
     for m in res.holdout_metrics:
@@ -68,7 +69,8 @@ def run_and_print(name: str, df: pd.DataFrame, config: ForecastConfig) -> None:
         )
         mase = f"{m.mase:.3f}" if m.mase is not None else "n/a"
         print(
-            f"  {m.model_name:26s} RMSE={m.rmse:8.3f} MAE={m.mae:8.3f} MASE={mase} skill={skill}"
+            f"  {m.model_name:26s} RMSE={m.rmse:8.3f} MAE={m.mae:8.3f} "
+            f"MASE={mase} skill={skill}"
         )
 
 

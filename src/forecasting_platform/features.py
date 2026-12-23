@@ -51,7 +51,7 @@ def build_feature_spec(
     train_length: int,
     min_train_after_warmup: int = 12,
 ) -> FeatureSpec:
-    """Select eligible lags, rolling windows, and calendar features from training history."""
+    """Select eligible lags, rolling windows, and calendar features from history."""
     family = normalize_frequency_family(freq)
 
     if family == "hourly":
@@ -152,7 +152,7 @@ def build_next_step_features(
     target_column: str,
     spec: FeatureSpec,
 ) -> pd.DataFrame:
-    """Build a single-row feature DataFrame for ``next_timestamp`` using only past values.
+    """Build a single-row feature DataFrame for ``next_timestamp`` using past values.
 
     Used during recursive multi-step forecasting so train and forecast paths
     share identical causal feature semantics without rebuilding the full table.

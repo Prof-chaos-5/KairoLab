@@ -379,7 +379,8 @@ class RecursiveRFAdapter:
         if history_len < min_required:
             return (
                 False,
-                f"Requires at least {min_required} observations after feature warmup; got {history_len}.",
+                f"Requires at least {min_required} observations after feature warmup; "
+                f"got {history_len}.",
             )
         return True, None
 

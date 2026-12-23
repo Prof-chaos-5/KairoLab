@@ -47,7 +47,8 @@ def _parse_timestamps(
     # Check for mixed timezone offsets in string inputs
     as_str = series.dropna().astype(str).str.strip()
     if timestamp_format is None and not as_str.empty:
-        # Detect ambiguous slash dates where some rows have first > 12 and others have second > 12
+        # Detect ambiguous slash dates where some rows have first > 12 and
+        # others have second > 12
         slash_parts = as_str.str.extract(r"^(\d{1,2})/(\d{1,2})/(\d{2,4})")
         if not slash_parts.isna().all().all():
             first = pd.to_numeric(slash_parts[0], errors="coerce")
@@ -60,7 +61,10 @@ def _parse_timestamps(
                         code="AMBIGUOUS_DATE_FORMAT",
                         severity="error",
                         count=int(len(as_str)),
-                        message="Ambiguous mixed slash date formats detected; supply an explicit timestamp_format.",
+                        message=(
+                            "Ambiguous mixed slash date formats detected; "
+                            "supply an explicit timestamp_format."
+                        ),
                         examples=tuple(as_str.head(3).tolist()),
                     )
                 )
@@ -77,7 +81,10 @@ def _parse_timestamps(
                 code="MIXED_OR_UNSUPPORTED_TIMEZONE",
                 severity="error",
                 count=int(len(series)),
-                message=f"Timestamps could not be parsed uniformly (e.g. mixed timezones): {exc}",
+                message=(
+                    "Timestamps could not be parsed uniformly "
+                    f"(e.g. mixed timezones): {exc}"
+                ),
                 examples=tuple(as_str.head(3).tolist()),
             )
         )
@@ -279,11 +286,18 @@ def audit_raw_dataframe(
                     code="MISSING_PERIODS",
                     severity=sev,
                     count=missing_periods,
-                    message=f"{missing_periods} missing period(s) detected for frequency '{detected_freq}'.",
+                    message=(
+                        f"{missing_periods} missing period(s) detected "
+                        f"for frequency '{detected_freq}'."
+                    ),
                     resolution=(
                         "Rejected by policy."
                         if config.missing_policy == "reject"
-                        else f"Will forward-fill up to max_fill_gap={config.max_fill_gap} (excluded from scoring)."
+                        else (
+                            f"Will forward-fill up to "
+                            f"max_fill_gap={config.max_fill_gap} "
+                            "(excluded from scoring)."
+                        )
                     ),
                 )
             )
@@ -295,7 +309,10 @@ def audit_raw_dataframe(
                 code="POTENTIAL_OUTLIERS",
                 severity="info",
                 count=outlier_count,
-                message=f"{outlier_count} potential outlier(s) flagged via robust median/MAD check (retained).",
+                message=(
+                    f"{outlier_count} potential outlier(s) flagged via robust "
+                    "median/MAD check (retained)."
+                ),
                 resolution="Flagged only; genuine peaks are preserved.",
             )
         )
@@ -336,7 +353,7 @@ def ingest_and_clean(
     config: ForecastConfig,
     min_rows: int = 0,
 ) -> PreparedSeriesResult:
-    """Validate, canonicalize (ds, y, observed), and apply explicit cleaning policies."""
+    """Validate, canonicalize (ds, y, observed), and apply cleaning policies."""
     fingerprint = compute_dataset_fingerprint(df)
     audit_before, parsed_ts, numeric_target = audit_raw_dataframe(
         df, config=config, min_rows=min_rows
@@ -369,7 +386,8 @@ def ingest_and_clean(
             .reset_index(drop=True)
         )
         cleaning_log.append(
-            f"Aggregated {before_n - len(canonical)} duplicate timestamp row(s) using '{agg_fn}'."
+            f"Aggregated {before_n - len(canonical)} duplicate timestamp row(s) "
+            f"using '{agg_fn}'."
         )
 
     canonical["observed"] = True
@@ -404,7 +422,8 @@ def ingest_and_clean(
                     cur_run = 0
             if max_run > config.max_fill_gap:
                 raise ValueError(
-                    f"Gap of {max_run} consecutive missing period(s) exceeds max_fill_gap={config.max_fill_gap}."
+                    f"Gap of {max_run} consecutive missing period(s) exceeds "
+                    f"max_fill_gap={config.max_fill_gap}."
                 )
 
             reindexed["observed"] = ~missing_mask
@@ -415,13 +434,15 @@ def ingest_and_clean(
                 )
             canonical = reindexed
             cleaning_log.append(
-                f"Forward-filled {imputed_count} missing period(s) (max_fill_gap={config.max_fill_gap}); "
-                "imputed rows marked observed=False and excluded from evaluation scoring."
+                f"Forward-filled {imputed_count} missing period(s) "
+                f"(max_fill_gap={config.max_fill_gap}); "
+                "imputed rows marked observed=False and excluded from scoring."
             )
 
     if len(canonical) < min_rows:
         raise ValueError(
-            f"After cleaning, {len(canonical)} rows remain, fewer than required min_rows={min_rows}."
+            f"After cleaning, {len(canonical)} rows remain, "
+            f"fewer than required min_rows={min_rows}."
         )
 
     audit_after = QualityAudit(
@@ -490,7 +511,8 @@ def find_problem_rows(
     if "MISSING_PERIODS" in issue_codes and config.missing_policy == "reject":
         recommendations.append(
             "Missing calendar periods detected: set **Missing periods** to `ffill` "
-            "and adjust **Max consecutive forward-fill gap** in **3. Cleaning Policies**."
+            "and adjust **Max consecutive forward-fill gap** in "
+            "**3. Cleaning Policies**."
         )
     if "MISSING_TARGET_VALUES" in issue_codes or "NON_NUMERIC_TARGETS" in issue_codes:
         recommendations.append(
@@ -505,7 +527,8 @@ def find_problem_rows(
     if audit.detected_frequency is None:
         recommendations.append(
             "Frequency could not be auto-detected: enter a cadence (e.g. `10min`, "
-            "`h`, `D`, `MS`) in **Frequency override** under **4. Forecast & Evaluation**."
+            "`h`, `D`, `MS`) in **Frequency override** under "
+            "**4. Forecast & Evaluation**."
         )
 
     if (

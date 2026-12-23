@@ -312,7 +312,7 @@ def test_determinism_same_seed() -> None:
 
 
 def test_csv_formula_escaping_and_manifest() -> None:
-    """Formula-like strings must be escaped in CSV exports and manifest must serialize."""
+    """Formula-like strings must be escaped in CSV exports and manifest serializes."""
     unsafe_df = pd.DataFrame(
         {"note": ["=CMD()", "+1+1", "normal"], "val": [1.0, 2.0, 3.0]}
     )
@@ -407,7 +407,7 @@ def test_empirical_interval_coverage_and_html_report(tmp_path) -> None:
 
 
 def test_kairolab_api_endpoint() -> None:
-    """FastAPI /kairolab/forecast must preserve timestamp precision and return metrics."""
+    """FastAPI /kairolab/forecast preserves timestamp precision and returns metrics."""
     from fastapi.testclient import TestClient
 
     from forecasting_platform.api.main import app

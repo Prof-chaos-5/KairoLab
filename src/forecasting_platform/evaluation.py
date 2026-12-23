@@ -179,7 +179,8 @@ def evaluate_fixed_origin_backtest(
     """
     complexity_ranks = {c.model_id: c.complexity_rank for c in candidates}
 
-    # Pre-compute fold-local seasonality & FeatureSpec so all models see identical fold setups
+    # Pre-compute fold-local seasonality & FeatureSpec so all models see identical
+    # fold setups
     fold_configs: list[
         tuple[FixedOriginFold, int | None, FeatureSpec, float | None]
     ] = []

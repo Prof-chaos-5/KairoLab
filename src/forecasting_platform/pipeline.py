@@ -88,11 +88,11 @@ def run_kairolab_pipeline(
 
     if len(canonical) < holdout_size + config.horizon + MIN_FOLD_TRAIN_ROWS:
         raise ValueError(
-            f"Insufficient history ({len(canonical)} rows) for holdout_size={holdout_size} "
-            f"and horizon={config.horizon}."
+            f"Insufficient history ({len(canonical)} rows) for "
+            f"holdout_size={holdout_size} and horizon={config.horizon}."
         )
 
-    # 1. Reserve final chronological holdout before any tuning or seasonality confirmation
+    # 1. Reserve final chronological holdout before any tuning or seasonality check
     pre_holdout = canonical.iloc[:-holdout_size].reset_index(drop=True)
     holdout_df = canonical.iloc[-holdout_size:].reset_index(drop=True)
 
@@ -352,10 +352,14 @@ def run_kairolab_pipeline(
 
             obs_mask = holdout_predictions_df["observed"].to_numpy(dtype=bool)
             if obs_mask.any():
-                actual_obs = holdout_predictions_df["actual"].to_numpy(dtype=float)[obs_mask]
+                actual_obs = holdout_predictions_df["actual"].to_numpy(dtype=float)[
+                    obs_mask
+                ]
                 low_obs = h_low[obs_mask]
                 high_obs = h_high[obs_mask]
-                coverage = float(np.mean((actual_obs >= low_obs) & (actual_obs <= high_obs)))
+                coverage = float(
+                    np.mean((actual_obs >= low_obs) & (actual_obs <= high_obs))
+                )
                 mean_width = float(np.mean(high_obs - low_obs))
             else:
                 coverage = None
