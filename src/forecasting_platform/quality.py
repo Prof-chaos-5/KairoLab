@@ -451,3 +451,113 @@ def ingest_and_clean(
         frequency=freq,
         dataset_fingerprint=fingerprint,
     )
+
+
+def find_problem_rows(
+    df: pd.DataFrame,
+    config: ForecastConfig,
+    audit: QualityAudit | None = None,
+) -> tuple[pd.DataFrame, list[str]]:
+    """Return offending rows with issue labels and actionable fix recommendations."""
+    if audit is None:
+        audit, parsed_ts, numeric_target = audit_raw_dataframe(df, config=config)
+    else:
+        _, parsed_ts, numeric_target = audit_raw_dataframe(df, config=config)
+
+    recommendations: list[str] = []
+    issue_codes = {i.code for i in audit.issues}
+
+    if "AMBIGUOUS_DATE_FORMAT" in issue_codes:
+        recommendations.append(
+            "Ambiguous slash dates detected: enter an explicit **Timestamp format** "
+            "(e.g. `%d/%m/%Y` or `%m/%d/%Y`) in **2. Schema Mapping**."
+        )
+    if "MIXED_OR_UNSUPPORTED_TIMEZONE" in issue_codes:
+        recommendations.append(
+            "Mixed/unsupported timezones detected: normalize timestamps to a single "
+            "timezone or strip offsets in your CSV before uploading."
+        )
+    if "INVALID_TIMESTAMPS" in issue_codes:
+        recommendations.append(
+            "Unparseable timestamps found: fix malformed date strings or supply the "
+            "matching **Timestamp format** in **2. Schema Mapping**."
+        )
+    if "DUPLICATE_TIMESTAMPS" in issue_codes and config.duplicate_policy == "reject":
+        recommendations.append(
+            "Duplicate timestamps found: set **Duplicate timestamps** to `mean` or "
+            "`sum` in **3. Cleaning Policies**, or deduplicate your CSV."
+        )
+    if "MISSING_PERIODS" in issue_codes and config.missing_policy == "reject":
+        recommendations.append(
+            "Missing calendar periods detected: set **Missing periods** to `ffill` "
+            "and adjust **Max consecutive forward-fill gap** in **3. Cleaning Policies**."
+        )
+    if "MISSING_TARGET_VALUES" in issue_codes or "NON_NUMERIC_TARGETS" in issue_codes:
+        recommendations.append(
+            "Missing or non-numeric target values found: fill or remove the invalid "
+            "target cells shown in the Error Rows table."
+        )
+    if "INFINITE_TARGETS" in issue_codes:
+        recommendations.append(
+            "Infinite (`inf`/`-inf`) target values found: replace or remove them "
+            "in your CSV."
+        )
+    if audit.detected_frequency is None:
+        recommendations.append(
+            "Frequency could not be auto-detected: enter a cadence (e.g. `10min`, "
+            "`h`, `D`, `MS`) in **Frequency override** under **4. Forecast & Evaluation**."
+        )
+
+    if (
+        config.timestamp_column not in df.columns
+        or config.target_column not in df.columns
+        or parsed_ts is None
+        or numeric_target is None
+    ):
+        return pd.DataFrame(), recommendations
+
+    row_issues: list[pd.DataFrame] = []
+
+    def _collect(mask: pd.Series, issue_type: str, fix: str) -> None:
+        if mask.any():
+            sub = df.loc[mask].copy()
+            sub.insert(0, "csv_row", (sub.index + 2).astype(int))
+            sub.insert(1, "issue_type", issue_type)
+            sub["recommendation"] = fix
+            row_issues.append(sub)
+
+    _collect(
+        parsed_ts.isna(),
+        "INVALID_TIMESTAMP",
+        "Fix timestamp string or set Timestamp format.",
+    )
+    _collect(
+        df[config.target_column].isna(),
+        "MISSING_TARGET",
+        "Provide a numeric target value or remove row.",
+    )
+    non_num = numeric_target.isna() & df[config.target_column].notna()
+    _collect(
+        non_num,
+        "NON_NUMERIC_TARGET",
+        "Replace non-numeric text with a valid number.",
+    )
+    inf_mask = np.isinf(numeric_target.fillna(0.0))
+    _collect(
+        inf_mask,
+        "INFINITE_TARGET",
+        "Replace +/-inf with a finite number.",
+    )
+
+    dup_mask = parsed_ts.notna() & parsed_ts.duplicated(keep=False)
+    _collect(
+        dup_mask,
+        "DUPLICATE_TIMESTAMP",
+        "Set Duplicate timestamps policy to 'mean'/'sum' or deduplicate.",
+    )
+
+    if not row_issues:
+        return pd.DataFrame(), recommendations
+
+    combined = pd.concat(row_issues, ignore_index=True)
+    return combined.sort_values("csv_row").reset_index(drop=True), recommendations

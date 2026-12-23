@@ -18,7 +18,10 @@ from forecasting_platform.pipeline import (  # noqa: E402
     run_grouped_kairolab_pipeline,
     run_kairolab_pipeline,
 )
-from forecasting_platform.quality import audit_raw_dataframe  # noqa: E402
+from forecasting_platform.quality import (  # noqa: E402
+    audit_raw_dataframe,
+    find_problem_rows,
+)
 from forecasting_platform.reporting import (  # noqa: E402
     dataframe_to_safe_csv,
     export_html_report,
@@ -138,16 +141,96 @@ def _render_single_result(
         .sort_values("ds")
     )
 
+    ctrl1, ctrl2, ctrl3, ctrl4 = st.columns([2, 1, 1, 1])
+    view_window = ctrl1.selectbox(
+        "Chart zoom preset",
+        options=["Full Series", "Recent + Holdout + Future", "Holdout & Future Only"],
+        index=0,
+        help="Quickly focus on the holdout and future forecast or view the entire series.",
+    )
+    show_intervals = ctrl2.checkbox(
+        "Show intervals",
+        value=True,
+        help="Toggle empirical prediction interval bands.",
+    )
+    show_regions = ctrl3.checkbox(
+        "Shade regions",
+        value=True,
+        help="Highlight holdout and future forecast regions.",
+    )
+    show_spikes = ctrl4.checkbox(
+        "Crosshair spikes",
+        value=True,
+        help="Show interactive crosshair guide lines on hover.",
+    )
+
+    holdout_start = pd.Timestamp(holdout_df["ds"].iloc[0])
+    future_start = pd.Timestamp(future_df["ds"].iloc[0])
+    future_end = pd.Timestamp(future_df["ds"].iloc[-1])
+
+    if view_window == "Holdout & Future Only":
+        display_hist = hist_plot_df[hist_plot_df["ds"] >= holdout_start]
+    elif view_window == "Recent + Holdout + Future":
+        recent_count = max(len(holdout_df) * 3, 30)
+        pre_holdout_hist = hist_plot_df[hist_plot_df["ds"] < holdout_start].tail(
+            recent_count
+        )
+        in_holdout_hist = hist_plot_df[hist_plot_df["ds"] >= holdout_start]
+        display_hist = pd.concat([pre_holdout_hist, in_holdout_hist])
+    else:
+        display_hist = hist_plot_df
+
     fig = go.Figure()
+
+    if show_regions:
+        fig.add_vrect(
+            x0=holdout_start,
+            x1=future_start,
+            fillcolor="rgba(255, 127, 14, 0.07)",
+            layer="below",
+            line_width=0,
+            annotation_text="Holdout",
+            annotation_position="top left",
+        )
+        fig.add_vrect(
+            x0=future_start,
+            x1=future_end,
+            fillcolor="rgba(44, 160, 44, 0.07)",
+            layer="below",
+            line_width=0,
+            annotation_text="Future",
+            annotation_position="top left",
+        )
+
     fig.add_trace(
         go.Scatter(
-            x=hist_plot_df["ds"],
-            y=hist_plot_df["y"],
+            x=display_hist["ds"],
+            y=display_hist["y"],
             mode="lines",
             name="Observed History",
             line={"color": "#1f77b4", "width": 2},
+            hovertemplate="%{x}<br>Observed: %{y:.4f}<extra></extra>",
         )
     )
+
+    if (
+        show_intervals
+        and "lower" in holdout_df.columns
+        and "upper" in holdout_df.columns
+    ):
+        fig.add_trace(
+            go.Scatter(
+                x=pd.concat([holdout_df["ds"], holdout_df["ds"].iloc[::-1]]),
+                y=pd.concat([holdout_df["upper"], holdout_df["lower"].iloc[::-1]]),
+                fill="toself",
+                fillcolor="rgba(255, 127, 14, 0.14)",
+                line={"color": "rgba(255,255,255,0)"},
+                name="Holdout Interval (Estimate)",
+                hoverinfo="skip",
+            )
+        )
+
+    holdout_err = holdout_df["actual"] - holdout_df["prediction"]
     fig.add_trace(
         go.Scatter(
             x=holdout_df["ds"],
@@ -155,35 +238,97 @@ def _render_single_result(
             mode="lines+markers",
             name=f"Holdout Forecast ({result.selected_model})",
             line={"color": "#ff7f0e", "width": 2, "dash": "dash"},
+            customdata=list(
+                zip(
+                    holdout_df["horizon_step"],
+                    holdout_df["actual"],
+                    holdout_err,
+                    strict=True,
+                )
+            ),
+            hovertemplate=(
+                "%{x}<br>Step +%{customdata[0]}<br>"
+                "Forecast: %{y:.4f}<br>"
+                "Actual: %{customdata[1]:.4f}<br>"
+                "Error: %{customdata[2]:+.4f}<extra></extra>"
+            ),
         )
     )
-    if "lower" in future_df.columns and "upper" in future_df.columns:
+
+    if show_intervals and "lower" in future_df.columns and "upper" in future_df.columns:
         fig.add_trace(
             go.Scatter(
                 x=pd.concat([future_df["ds"], future_df["ds"].iloc[::-1]]),
                 y=pd.concat([future_df["upper"], future_df["lower"].iloc[::-1]]),
                 fill="toself",
-                fillcolor="rgba(44, 160, 44, 0.15)",
+                fillcolor="rgba(44, 160, 44, 0.16)",
                 line={"color": "rgba(255,255,255,0)"},
-                name="Empirical Interval (Estimate)",
+                name="Future Interval (Estimate)",
+                hoverinfo="skip",
             )
         )
-    fig.add_trace(
-        go.Scatter(
-            x=future_df["ds"],
-            y=future_df["prediction"],
-            mode="lines+markers",
-            name=f"Future Forecast ({result.selected_model})",
-            line={"color": "#2ca02c", "width": 2.5},
+        fig.add_trace(
+            go.Scatter(
+                x=future_df["ds"],
+                y=future_df["prediction"],
+                mode="lines+markers",
+                name=f"Future Forecast ({result.selected_model})",
+                line={"color": "#2ca02c", "width": 2.5},
+                customdata=list(
+                    zip(
+                        future_df["horizon_step"],
+                        future_df["lower"],
+                        future_df["upper"],
+                        strict=True,
+                    )
+                ),
+                hovertemplate=(
+                    "%{x}<br>Step +%{customdata[0]}<br>"
+                    "Forecast: %{y:.4f}<br>"
+                    "Interval: [%{customdata[1]:.4f}, %{customdata[2]:.4f}]"
+                    "<extra></extra>"
+                ),
+            )
         )
-    )
+    else:
+        fig.add_trace(
+            go.Scatter(
+                x=future_df["ds"],
+                y=future_df["prediction"],
+                mode="lines+markers",
+                name=f"Future Forecast ({result.selected_model})",
+                line={"color": "#2ca02c", "width": 2.5},
+                customdata=future_df["horizon_step"],
+                hovertemplate=(
+                    "%{x}<br>Step +%{customdata}<br>"
+                    "Forecast: %{y:.4f}<extra></extra>"
+                ),
+            )
+        )
+
     fig.update_layout(
         xaxis_title=timestamp_col,
         yaxis_title=target_col,
         hovermode="x unified",
-        height=460,
+        height=520,
+        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "x": 0},
+        xaxis={
+            "rangeslider": {"visible": True, "thickness": 0.06},
+            "showspikes": show_spikes,
+            "spikemode": "across",
+            "spikethickness": 1,
+        },
+        yaxis={
+            "showspikes": show_spikes,
+            "spikemode": "across",
+            "spikethickness": 1,
+        },
     )
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        config={"scrollZoom": True, "displaylogo": False},
+    )
 
     st.subheader("4. Downloadable Reports & Exports")
     e1, e2, e3, e4, e5 = st.columns(5)
@@ -217,6 +362,38 @@ def _render_single_result(
         file_name=f"kairolab_future_{result.run_id}.csv",
         mime="text/csv",
     )
+
+
+def _render_paginated_table(
+    df: pd.DataFrame,
+    key_prefix: str,
+    page_size: int = 10,
+) -> None:
+    """Render a DataFrame 10 rows at a time with page navigation."""
+    total_rows = len(df)
+    if total_rows == 0:
+        st.info("No rows to display.")
+        return
+
+    total_pages = max(1, (total_rows + page_size - 1) // page_size)
+    nav_col1, nav_col2 = st.columns([1, 3])
+    page = int(
+        nav_col1.number_input(
+            f"Page (1–{total_pages})",
+            min_value=1,
+            max_value=total_pages,
+            value=1,
+            step=1,
+            key=f"{key_prefix}_page",
+        )
+    )
+    start_idx = (page - 1) * page_size
+    end_idx = min(start_idx + page_size, total_rows)
+    nav_col2.caption(
+        f"Showing rows {start_idx + 1}–{end_idx} of {total_rows} "
+        f"(Page {page} of {total_pages})"
+    )
+    st.dataframe(df.iloc[start_idx:end_idx], use_container_width=True)
 
 
 # ---------------------------------------------------------------------------
@@ -377,6 +554,9 @@ config = ForecastConfig(
 st.subheader("1. Data Quality Audit")
 if not group_cols:
     raw_audit, _, _ = audit_raw_dataframe(raw_df, config=config)
+    problem_df, recommendations = find_problem_rows(
+        raw_df, config=config, audit=raw_audit
+    )
     q1, q2, q3, q4, q5 = st.columns(5)
     q1.metric("Raw Rows", raw_audit.original_rows)
     q2.metric("Detected Freq", raw_audit.detected_frequency or "Unknown")
@@ -390,14 +570,27 @@ if not group_cols:
         )
     else:
         st.success("No data quality issues detected in raw input.")
+
+    if recommendations:
+        st.warning(
+            "**Recommendations to fix detected issues:**\n"
+            + "\n".join(f"- {rec}" for rec in recommendations)
+        )
+
+    if not problem_df.empty:
+        with st.expander(
+            f"Inspect Error Rows ({len(problem_df)} flagged row(s))",
+            expanded=True,
+        ):
+            _render_paginated_table(problem_df, key_prefix="problem_rows", page_size=10)
 else:
     st.info(
         f"Grouped mode active on `{', '.join(group_cols)}`. "
         "Each group will be audited, modeled, and evaluated independently."
     )
 
-with st.expander("Raw Data Preview"):
-    st.dataframe(raw_df.head(10), use_container_width=True)
+with st.expander(f"Full CSV Viewer ({len(raw_df)} rows, 10 per page)"):
+    _render_paginated_table(raw_df, key_prefix="full_csv", page_size=10)
 
 # ---------------------------------------------------------------------------
 # Run Pipeline

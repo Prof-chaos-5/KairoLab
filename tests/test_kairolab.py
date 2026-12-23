@@ -18,7 +18,11 @@ from forecasting_platform.pipeline import (
     run_grouped_kairolab_pipeline,
     run_kairolab_pipeline,
 )
-from forecasting_platform.quality import audit_raw_dataframe, ingest_and_clean
+from forecasting_platform.quality import (
+    audit_raw_dataframe,
+    find_problem_rows,
+    ingest_and_clean,
+)
 from forecasting_platform.reporting import (
     dataframe_to_safe_csv,
     export_html_report,
@@ -427,3 +431,26 @@ def test_kairolab_api_endpoint() -> None:
     assert len(body["future_predictions"]) == 6
     assert "T" in body["future_predictions"][0]["ds"]
     assert body["interval_summary"] is not None
+
+
+def test_find_problem_rows_and_recommendations() -> None:
+    """find_problem_rows must flag offending rows and emit actionable fixes."""
+    df = pd.DataFrame(
+        {
+            "ds": ["2025-01-01", "2025-01-02", "2025-01-02", "not-a-date"],
+            "y": [10.0, "bad", 12.0, np.inf],
+        }
+    )
+    cfg = ForecastConfig(timestamp_column="ds", target_column="y")
+    problem_df, recs = find_problem_rows(df, cfg)
+
+    assert not problem_df.empty
+    issue_types = set(problem_df["issue_type"])
+    assert {
+        "DUPLICATE_TIMESTAMP",
+        "NON_NUMERIC_TARGET",
+        "INVALID_TIMESTAMP",
+        "INFINITE_TARGET",
+    } <= issue_types
+    assert any("Duplicate timestamps" in r for r in recs)
+    assert any("Unparseable timestamps" in r for r in recs)
